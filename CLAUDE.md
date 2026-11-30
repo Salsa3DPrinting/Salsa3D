@@ -38,6 +38,8 @@ When the user brings a photo, follow `/photo-to-print` (`.claude/skills/photo-to
   lines >= 1.6 mm, every white space fits a 1 mm marker tip (checked in report.json). `--line 1.2 gift` redraws the
   strokes at an even width from their centerlines (round solid dots stay solid); `--perfect-dots` turns polka dots
   into exact outlined circles (Hough search on the centerlines), `--solid-ring` fills the hanging ring black.
+- `cad/gift_ornament.py`: stand-alone gift box color-in ornament drawn as exact geometry (no tracing): ~91 x 95 mm,
+  1.2 mm lines, perfect outlined polka dots, hook hole through the solid knot; SVGs for Fusion + checks.
 - `cad/puzzle_soldier.py`: kids' tray puzzle of the Framingham Shoppers World soldier (8 in tall, traced from the
   user's front photo, widened 1.5x). 8 pieces with small colors as flush inlays; the board floor is colored under
   each piece. One plate (256 mm bed), 8 filaments. `python -m cad.puzzle_soldier`.

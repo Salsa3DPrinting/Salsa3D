@@ -266,3 +266,13 @@ def test_find_circles_spots_outlined_dots():
     assert len(found) == 3
     for cy, cx, r in found:
         assert abs(r - 30) < 3
+
+
+def test_gift_ornament_follows_the_coloring_rules():
+    from cad import gift_ornament as g
+
+    back, lines = g.build()
+    info = g.check(back, lines)
+    assert info["spaces_too_small_for_marker"] == 0 and info["line_parts_thinner_than_min"] == 0
+    assert info["openings_in_back"] == 1 and info["hole_mm"] == pytest.approx(g.HOLE_D, abs=0.05)
+    assert 85 < info["size_mm"][0] < 100
