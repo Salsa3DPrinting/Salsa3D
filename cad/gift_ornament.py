@@ -29,6 +29,7 @@ BOX_W, BOX_H = 82.0, 58.0
 LID_W, LID_H = 90.0, 15.0
 RIBBON_W = 13.0
 DOT_R = 4.5                 # polka dot outline radius (to the line's center)
+TAIL_W0, TAIL_W1, TAIL_NOTCH = 7.0, 9.0, 3.5   # bow tail width at the knot and at the end, V-notch depth
 
 
 def rrect(x0, y0, x1, y1, r):
@@ -44,6 +45,17 @@ def smooth(pts, rounds: int = 4, closed: bool = True):
         p = np.empty((2 * len(a), 2))
         p[0::2], p[1::2] = 0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b
     return p
+
+
+def bow_tail(top, end, w0: float = TAIL_W0, w1: float = TAIL_W1, notch: float = TAIL_NOTCH):
+    """A ribbon tail from under the knot (top) to `end`, widening a little, with a V-notch cut in the end."""
+    p0, p1 = np.asarray(top, float), np.asarray(end, float)
+    d = (p1 - p0) / np.linalg.norm(p1 - p0)
+    n = np.array([-d[1], d[0]])
+    a, b = p0 + n * w0 / 2, p0 - n * w0 / 2
+    c, e = p1 - n * w1 / 2, p1 + n * w1 / 2
+    v = p1 - d * notch                                         # the notch's inner point
+    return sg.Polygon([tuple(a), tuple(b), tuple(c), tuple(v), tuple(e)])
 
 
 def design():
@@ -62,6 +74,8 @@ def design():
                                   closed=False))
     fold_r = scale(fold_l, -1, 1, origin=(0, 0))
     ribbon = sg.box(-RIBBON_W / 2, 0, RIBBON_W / 2, lid_top)
+    tail_l = bow_tail((-3.0, lid_top + 1.0), (-19.0, lid_y0 - 11.0))
+    tail_r = scale(tail_l, -1, 1, origin=(0, 0))
     # polka dots on the box panels either side of the ribbon (centers chosen to keep >= 2 mm clear of lines)
     dots_xy = [(-30, 44), (-15, 34), (-31, 22), (-16, 12), (-30, 7),
                (30, 44), (15, 34), (31, 22), (16, 12), (30, 7)]
@@ -69,7 +83,8 @@ def design():
     lid_dots = [sg.Point(c).buffer(3.4, quad_segs=32) for c in ((-30, lid_y0 + LID_H / 2), (30, lid_y0 + LID_H / 2))]
     hole = sg.Point(knot_c).buffer(HOLE_D / 2, quad_segs=32)
     # front-to-back order: what's in front hides the outlines behind it
-    shapes = [("knot", knot), ("loop_l", loop_l), ("loop_r", loop_r), ("lid", lid), ("box", box)]
+    shapes = [("knot", knot), ("loop_l", loop_l), ("loop_r", loop_r), ("tail_l", tail_l), ("tail_r", tail_r),
+              ("lid", lid), ("box", box)]
     details = [("ribbon", ribbon), ("fold_l", fold_l), ("fold_r", fold_r)] + \
               [(f"dot{i}", d) for i, d in enumerate(dots + lid_dots)]
     return shapes, details, hole
@@ -90,7 +105,8 @@ def build(lw: float = LW):
         if name == "knot":
             lines.append(s)                                    # solid black knot around the hook hole
         covered = covered.union(s.buffer(-half))
-    front_of_box = unary_union([s for n, s in shapes if n in ("knot", "loop_l", "loop_r")])
+    front_of_box = unary_union([s for n, s in shapes if n in ("knot", "loop_l", "loop_r", "tail_l", "tail_r")])
+    hidden = front_of_box.buffer(-half)
     for name, d in details:
         if name == "ribbon":
             # ribbon edges run down the lid and the box, behind the bow
@@ -101,7 +117,7 @@ def build(lw: float = LW):
         elif name.startswith("fold"):
             lines.append(d.buffer(half, quad_segs=12))
         else:
-            lines.append(d.exterior.buffer(half, quad_segs=24))
+            lines.append(d.exterior.buffer(half, quad_segs=24).difference(hidden))   # dots hide behind the bow
     lines = unary_union([*lines, *[n.buffer(half) for n in nooks]]).intersection(back)
     return back, lines
 
