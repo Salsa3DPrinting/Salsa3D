@@ -160,6 +160,37 @@ def preview(back, lines, path: Path):
     plt.close(fig)
 
 
+def model_3d(back, lines, out: Path) -> dict:
+    """Printable model like the reference ornaments: white back (slot 1) with the black lines raised on top
+    (slot 2). Writes gift.3mf (two filaments), gift-back.stl, gift-lines.stl and a 3D render."""
+    import numpy as np
+    import trimesh
+
+    from cad.coloring_ornaments import BACK_T, BLACK, LINE_T, WHITE
+    from cad.ornament_trace import build as extrude_parts
+    from meshy3d import bambu3mf, printprep
+
+    parts = extrude_parts(back, lines)
+    bambu3mf.write([bambu3mf.Part(n, m, s) for s, n, m in parts], [WHITE, BLACK], out / "gift.3mf",
+                   name="gift ornament")
+    for s, n, m in parts:
+        m.export(out / ("gift-back.stl" if s == 1 else "gift-lines.stl"))
+    inter = trimesh.boolean.intersection([parts[0][2], parts[1][2]], engine="manifold")
+    allm = trimesh.util.concatenate([m for _, _, m in parts])
+    # render: stand it up facing the camera, front view and an angled view
+    stand = trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0])
+    rgb = printprep.hex_to_rgb([WHITE, BLACK])
+    tri = np.concatenate([m.copy().apply_transform(stand).triangles for _, _, m in parts])
+    cols = np.concatenate([np.tile(rgb[s - 1], (len(m.faces), 1)) for s, _, m in parts])
+    printprep.render_colored_faces(tri, cols, out / "gift-3d.png", "Gift ornament",
+                                   views=((0, "Front"), (-35, "Angled")), px_per_mm=6)
+    return {"extents_mm": [round(float(v), 2) for v in allm.extents],
+            "back_mm": BACK_T, "lines_raised_mm": LINE_T,
+            "watertight": {n: bool(m.is_watertight) for _, n, m in parts},
+            "overlap_mm3": round(float(inter.volume), 4) if len(inter.faces) else 0.0,
+            "volume_cm3": {n: round(float(m.volume) / 1000, 2) for _, n, m in parts}}
+
+
 def main(argv: list[str] | None = None) -> int:
     from shapely.affinity import translate
 
@@ -180,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     (out / "gift-back.svg").write_text(svg([("back", back, "#000000")], w, h))
     (out / "gift.svg").write_text(svg([("back", back, "#DDDDDD"), ("lines", lines, "#000000")], w, h))
     preview(back, lines, out / "gift-preview.png")
+    info["model"] = model_3d(back, lines, out)
     (out / "report.json").write_text(json.dumps(info, indent=2))
     print(json.dumps(info, indent=2))
     return 0

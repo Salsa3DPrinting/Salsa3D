@@ -276,3 +276,8 @@ def test_gift_ornament_follows_the_coloring_rules():
     assert info["spaces_too_small_for_marker"] == 0 and info["line_parts_thinner_than_min"] == 0
     assert info["openings_in_back"] == 1 and info["hole_mm"] == pytest.approx(g.HOLE_D, abs=0.05)
     assert 85 < info["size_mm"][0] < 100
+    from cad.ornament_trace import build as extrude_parts
+
+    parts = extrude_parts(back, lines)
+    assert all(m.is_watertight for _, _, m in parts)
+    assert trimesh.util.concatenate([m for _, _, m in parts]).extents[2] == pytest.approx(1.4, abs=0.01)
