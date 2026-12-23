@@ -281,3 +281,63 @@ def test_gift_ornament_follows_the_coloring_rules():
     parts = extrude_parts(back, lines)
     assert all(m.is_watertight for _, _, m in parts)
     assert trimesh.util.concatenate([m for _, _, m in parts]).extents[2] == pytest.approx(1.4, abs=0.01)
+
+
+def test_bambu3mf_plate_with_several_objects(tmp_path):
+    box = trimesh.creation.box(extents=[10, 10, 10])
+    objs = [bambu3mf.PlateObject("a", [bambu3mf.Part("a1", box, 1), bambu3mf.Part("a2", box, 2)], (50, 60), True),
+            bambu3mf.PlateObject("b", [bambu3mf.Part("b1", box, 2)], (100, 60))]
+    path = bambu3mf.write_plate(objs, ["#111111", "#222222"], tmp_path / "p.3mf", {"printer_model": "X"})
+    assert [(p["name"], p["filament"]) for p in bambu3mf.read_parts(path)] == [("a1", 1), ("a2", 2), ("b1", 2)]
+    with zipfile.ZipFile(path) as z:
+        root = z.read("3D/3dmodel.model").decode()
+        cfg = z.read("Metadata/model_settings.config").decode()
+        assert json.loads(z.read("Metadata/project_settings.config"))["printer_model"] == "X"
+    assert root.count("<item ") == 2 and " 50 60 0" in root and " 100 60 0" in root
+    assert cfg.count("<model_instance>") == 2 and cfg.count('key="enable_support" value="1"') == 1
+
+
+@pytest.fixture(scope="module")
+def soldier():
+    from cad import soldier_figure
+
+    return soldier_figure, soldier_figure.pieces()
+
+
+def test_soldier_figure_is_one_foot_tall_in_five_clean_pieces(soldier):
+    s, built = soldier
+    info = s.check(built)
+    assert list(built) == ["hat", "head", "torso", "legs-base", "rifle"]
+    assert info["assembled_mm"][2] == pytest.approx(304.8, abs=0.01)
+    assert all(p["one_solid_body"] and p["watertight"] and abs(p["color_overlap_mm3"]) < 0.02
+               for p in info["pieces"].values())
+    assert max(info["assembled_overlap_mm3"].values()) < 0.001
+    objs = [(s.print_ready(n, d), s.PLATE_SPOTS[n]) for n, d in built.items()]
+    boxes = []
+    for solids, (cx, cy) in objs:
+        bb = np.array([m.bounding_box() for m in solids.values()])
+        boxes.append((bb[:, 0].min() + cx, bb[:, 1].min() + cy, bb[:, 3].max() + cx, bb[:, 4].max() + cy))
+    assert all(b[0] > 0 and b[1] > 0 and b[2] < s.PLATE[0] and b[3] < s.PLATE[1] for b in boxes)
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1]
+
+
+def test_soldier_figure_joints_snap(soldier):
+    s, built = soldier
+    whole = {n: s.Man.batch_boolean(list(d.values()), s.m3.OpType.Add) for n, d in built.items()}
+    for upper, lower in (("hat", "head"), ("head", "torso"), ("torso", "legs-base")):
+        half_in = whole[upper].translate((0, 0, 5)) ^ whole[lower]     # only the two snap ridges touch
+        ridges = half_in.decompose()
+        assert len(ridges) == 2
+        for r in ridges:
+            bb = r.bounding_box()
+            assert bb[3] - bb[0] == pytest.approx(s.RIDGE - s.CLEAR, abs=0.01)
+        # turned around, the key keeps it from going in
+        turned = whole[upper].rotate((0, 0, 180)).translate((0, 0, 5)) ^ whole[lower]
+        assert turned.volume() > half_in.volume() + 5
+    # The barrel swings sideways into the hand: blocked by the ridges just before home, clear further out.
+    rest = whole["torso"] + whole["legs-base"]
+    o = tuple(s.RIFLE_O)
+    swing = lambda deg: (whole["rifle"].translate(tuple(-s.RIFLE_O)).rotate((0, deg, 0)).translate(o) ^ rest).volume()
+    assert swing(0) < 0.001 and swing(0.25) > 0.5 and swing(1.0) < 0.1

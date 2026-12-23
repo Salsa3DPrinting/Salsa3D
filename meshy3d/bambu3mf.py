@@ -36,6 +36,15 @@ class Part:
     paint: list[str] | None = None
 
 
+@dataclass
+class PlateObject:
+    """One object on the plate: its parts (sharing one coordinate system) and where its center goes."""
+    name: str
+    parts: list[Part]
+    center: tuple[float, float] = (128.0, 128.0)
+    support: bool | None = None  # per-object "enable support"; None leaves the project setting alone
+
+
 def _mesh_xml(object_id: int, mesh: trimesh.Trimesh, paint: list[str] | None = None) -> str:
     verts = "\n".join(f'     <vertex x="{x:.5f}" y="{y:.5f}" z="{z:.5f}"/>' for x, y, z in mesh.vertices)
     if paint is not None and len(paint) != len(mesh.faces):
@@ -71,54 +80,67 @@ def project_settings(palette: list[str], printer: str = "Bambu Lab X1 Carbon", n
 def write(parts: list[Part], palette: list[str], path: Path, name: str = "model",
           bed_center: tuple[float, float] = (128.0, 128.0)) -> Path:
     """Write parts as one object. Coordinates are mm with Z up; the object is placed at bed_center."""
-    if not parts:
-        raise ValueError("no parts")
-    for p in parts:
-        if not 1 <= p.filament <= len(palette):
-            raise ValueError(f"part {p.name} uses filament {p.filament}, palette has {len(palette)}")
-    lo = np.min([p.mesh.bounds[0] for p in parts], axis=0)
-    hi = np.max([p.mesh.bounds[1] for p in parts], axis=0)
-    # Center the object in XY on its own origin with its base at z=0; the build item moves it on the bed.
-    offset = np.array([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
-    meshes = [p.mesh.copy().apply_translation(offset) for p in parts]
+    return write_plate([PlateObject(name, parts, bed_center)], palette, path)
 
+
+def write_plate(objects: list[PlateObject], palette: list[str], path: Path, settings: dict | None = None) -> Path:
+    """Write one plate with any number of multi-part objects.
+
+    `settings` overrides project settings (printer, process and filament profile names, ...).
+    """
+    if not objects or not all(o.parts for o in objects):
+        raise ValueError("no parts")
+    for o in objects:
+        for p in o.parts:
+            if not 1 <= p.filament <= len(palette):
+                raise ValueError(f"part {p.name} uses filament {p.filament}, palette has {len(palette)}")
     obj_file = "/3D/Objects/object_1.model"
-    assembly_id = len(parts) + 1
-    objects_xml = "\n".join(_mesh_xml(i, m, p.paint) for i, (p, m) in enumerate(zip(parts, meshes), 1))
-    sub_model = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
-                 f'xmlns="{CORE_NS}" xmlns:BambuStudio="{BAMBU_NS}" xmlns:p="{PROD_NS}" requiredextensions="p">\n'
-                 f' <metadata name="BambuStudio:3mfVersion">2</metadata>\n <resources>\n{objects_xml}\n'
+    n_parts = sum(len(o.parts) for o in objects)
+    meshes_xml, assemblies, items, object_cfg, instances = [], [], [], [], []
+    part_id = 0
+    for k, o in enumerate(objects, 1):
+        assembly_id = n_parts + k
+        lo = np.min([p.mesh.bounds[0] for p in o.parts], axis=0)
+        hi = np.max([p.mesh.bounds[1] for p in o.parts], axis=0)
+        # Center the object in XY on its own origin with its base at z=0; the build item moves it on the bed.
+        offset = np.array([-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]])
+        components, part_cfg = [], []
+        for p in o.parts:
+            part_id += 1
+            mesh = p.mesh.copy().apply_translation(offset)
+            meshes_xml.append(_mesh_xml(part_id, mesh, p.paint))
+            components.append(f'    <component p:path="{obj_file}" objectid="{part_id}" p:UUID="{uuid.uuid4()}" '
+                              f'transform="{IDENTITY_3MF}"/>')
+            part_cfg.append(
+                f'    <part id="{part_id}" subtype="normal_part">\n'
+                f'      <metadata key="name" value={quoteattr(p.name)}/>\n'
+                f'      <metadata key="matrix" value="{IDENTITY_4X4}"/>\n'
+                f'      <metadata key="extruder" value="{p.filament}"/>\n'
+                f'      <mesh_stat face_count="{len(mesh.faces)}" edges_fixed="0" degenerate_facets="0" '
+                f'facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>')
+        assemblies.append(f'  <object id="{assembly_id}" p:UUID="{uuid.uuid4()}" type="model">\n   <components>\n'
+                          + "\n".join(components) + "\n   </components>\n  </object>")
+        cx, cy = o.center
+        items.append(f'  <item objectid="{assembly_id}" p:UUID="{uuid.uuid4()}" '
+                     f'transform="1 0 0 0 1 0 0 0 1 {cx:g} {cy:g} 0" printable="1"/>')
+        support = "" if o.support is None else f'    <metadata key="enable_support" value="{int(o.support)}"/>\n'
+        object_cfg.append(f'  <object id="{assembly_id}">\n'
+                          f"    <metadata key=\"name\" value={quoteattr(o.name)}/>\n"
+                          f'    <metadata key="extruder" value="1"/>\n{support}' + "\n".join(part_cfg) + "\n  </object>")
+        instances.append(f'    <model_instance>\n      <metadata key="object_id" value="{assembly_id}"/>\n'
+                         f'      <metadata key="instance_id" value="0"/>\n'
+                         f'      <metadata key="identify_id" value="{k}"/>\n    </model_instance>')
+
+    head = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
+            f'xmlns="{CORE_NS}" xmlns:BambuStudio="{BAMBU_NS}" xmlns:p="{PROD_NS}" requiredextensions="p">\n')
+    nl = "\n"
+    sub_model = (f'{head} <metadata name="BambuStudio:3mfVersion">2</metadata>\n <resources>\n{nl.join(meshes_xml)}\n'
                  f" </resources>\n <build/>\n</model>\n")
-    components = "\n".join(
-        f'    <component p:path="{obj_file}" objectid="{i}" p:UUID="{uuid.uuid4()}" transform="{IDENTITY_3MF}"/>'
-        for i in range(1, len(parts) + 1)
-    )
-    cx, cy = bed_center
-    root_model = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
-                  f'xmlns="{CORE_NS}" xmlns:BambuStudio="{BAMBU_NS}" xmlns:p="{PROD_NS}" requiredextensions="p">\n'
-                  f' <metadata name="Application">BambuStudio-02.03.01.00</metadata>\n'
-                  f' <metadata name="BambuStudio:3mfVersion">2</metadata>\n <resources>\n'
-                  f'  <object id="{assembly_id}" p:UUID="{uuid.uuid4()}" type="model">\n   <components>\n'
-                  f"{components}\n   </components>\n  </object>\n </resources>\n"
-                  f' <build p:UUID="{uuid.uuid4()}">\n'
-                  f'  <item objectid="{assembly_id}" p:UUID="{uuid.uuid4()}" '
-                  f'transform="1 0 0 0 1 0 0 0 1 {cx:g} {cy:g} 0" printable="1"/>\n </build>\n</model>\n')
-    part_cfg = "\n".join(
-        f'    <part id="{i}" subtype="normal_part">\n'
-        f'      <metadata key="name" value={quoteattr(p.name)}/>\n'
-        f'      <metadata key="matrix" value="{IDENTITY_4X4}"/>\n'
-        f'      <metadata key="extruder" value="{p.filament}"/>\n'
-        f'      <mesh_stat face_count="{len(m.faces)}" edges_fixed="0" degenerate_facets="0" '
-        f'facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>'
-        for i, (p, m) in enumerate(zip(parts, meshes), 1)
-    )
-    model_settings = (f'<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="{assembly_id}">\n'
-                      f"    <metadata key=\"name\" value={quoteattr(name)}/>\n"
-                      f'    <metadata key="extruder" value="1"/>\n{part_cfg}\n  </object>\n'
-                      f'  <plate>\n    <metadata key="plater_id" value="1"/>\n    <model_instance>\n'
-                      f'      <metadata key="object_id" value="{assembly_id}"/>\n'
-                      f'      <metadata key="instance_id" value="0"/>\n'
-                      f'      <metadata key="identify_id" value="1"/>\n    </model_instance>\n  </plate>\n'
+    root_model = (f'{head} <metadata name="Application">BambuStudio-02.03.01.00</metadata>\n'
+                  f' <metadata name="BambuStudio:3mfVersion">2</metadata>\n <resources>\n{nl.join(assemblies)}\n'
+                  f' </resources>\n <build p:UUID="{uuid.uuid4()}">\n{nl.join(items)}\n </build>\n</model>\n')
+    model_settings = (f'<?xml version="1.0" encoding="UTF-8"?>\n<config>\n{nl.join(object_cfg)}\n'
+                      f'  <plate>\n    <metadata key="plater_id" value="1"/>\n{nl.join(instances)}\n  </plate>\n'
                       f"</config>\n")
     content_types = ('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/'
                      'package/2006/content-types">\n <Default Extension="rels" ContentType="application/'
@@ -136,7 +158,7 @@ def write(parts: list[Part], palette: list[str], path: Path, name: str = "model"
         z.writestr("3D/3dmodel.model", root_model)
         z.writestr("3D/Objects/object_1.model", sub_model)
         z.writestr("Metadata/model_settings.config", model_settings)
-        z.writestr("Metadata/project_settings.config", json.dumps(project_settings(palette), indent=4))
+        z.writestr("Metadata/project_settings.config", json.dumps({**project_settings(palette), **(settings or {})}, indent=4))
     return path
 
 

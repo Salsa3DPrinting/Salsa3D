@@ -14,7 +14,8 @@ When the user brings a photo, follow `/photo-to-print` (`.claude/skills/photo-to
 - `meshy3d/cli.py`: `python -m meshy3d {balance,text,image,multi-image,generate-image,edit-image,prep,multicolor,split,preset}`. JSON result on stdout, progress on stderr.
 - `meshy3d/images.py`: Meshy 2D images: `edit-image` (per-photo cleanup) and `generate-image` (text and/or up to
   5 reference photos, optional 3-view sheet); generated images feed 3D via `--from-image-task`.
-- `meshy3d/bambu3mf.py`: write/read multi-part Bambu Studio 3MF files with one filament per part.
+- `meshy3d/bambu3mf.py`: write/read multi-part Bambu Studio 3MF files with one filament per part
+  (`write`: one object; `write_plate`: several objects, per-object supports, printer/profile overrides).
 - `cad/`: parametric models built from scratch (no Meshy), e.g. `python -m cad.isolator`. Constants at the top of
   each file are the dimensions; output goes to `output/cad-<name>/` with a color render, print preview and checks
   (watertight parts, no overlaps between colors).
@@ -43,6 +44,10 @@ When the user brings a photo, follow `/photo-to-print` (`.claude/skills/photo-to
 - `cad/puzzle_soldier.py`: kids' tray puzzle of the Framingham Shoppers World soldier (8 in tall, traced from the
   user's front photo, widened 1.5x). 8 pieces with small colors as flush inlays; the board floor is colored under
   each piece. One plate (256 mm bed), 8 filaments. `python -m cad.puzzle_soldier`.
+- `cad/soldier_figure.py`: 12 in standing Framingham soldier in 5 snap-together pieces (hat, head, torso, legs + base,
+  rifle), 8 colors, for the user's Bambu Lab H3C (330x320x325 mm, 9 toolheads). Dimensions were solved from the user's
+  four photos with perspective removed. Plugs point up, sockets down; grip is `RIDGE - CLEAR`. Writes an all-pieces plate, one
+  3MF per piece and `fit-test.3mf` (joints only). `python -m cad.soldier_figure`.
 - `cad/wizard_staff.py`: 5 ft gnarled-wood wizard's staff in 6 upright prints (H2D, <300 mm each): keyed spigot/socket
   joints, 22.6 mm bore for a hidden 1/2" Sch 40 PVC core (closed foot), head with a cup for a bubble maker
   (`WAND_*` are placeholders until the wand is measured). `python -m cad.wizard_staff`.
