@@ -46,6 +46,9 @@ When the user brings a photo, follow `/photo-to-print` (`.claude/skills/photo-to
 - `cad/wizard_staff.py`: 5 ft gnarled-wood wizard's staff in 6 upright prints (H2D, <300 mm each): keyed spigot/socket
   joints, 22.6 mm bore for a hidden 1/2" Sch 40 PVC core (closed foot), head with a cup for a bubble maker
   (`WAND_*` are placeholders until the wand is measured). `python -m cad.wizard_staff`.
+- `cad/dumpling_merge.py`: takes the downloaded "Squishy Dumpling Clicker" multipart 3MF and seats the glue-in eyes,
+  pupils, cheeks and mouth in the body as one multi-filament object (plate 1); basket copied unchanged (plate 2).
+  `python -m cad.dumpling_merge SOURCE.3mf`. The source model is a third party's: keep it out of the repo.
 - `tests/`: offline tests against a fake Meshy API (`tests/fakes.py`). No key or credits needed.
 
 ## Conventions
