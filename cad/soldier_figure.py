@@ -1,6 +1,8 @@
 """12 in Framingham Shoppers World toy soldier in five snap-together, multi-color pieces.
 
 Pieces: hat, head (with the yellow collar), torso (with both arms), legs + base, rifle.
+Options, also from the user's photos: a female head, and a candy cane in place of the rifle. The skin tone
+is only a filament choice (`DARK_SKIN` on screen).
 
 Dimensions come from the user's four photos (front, back, both sides). They were not scaled off
 the pixels directly: the four camera positions and the soldier's dimensions were solved together from
@@ -37,6 +39,7 @@ from meshy3d import bambu3mf, printprep
 HEIGHT = 304.8                      # 12 in, base bottom to plume tip
 
 PALETTE = ["#C8201C", "#1F2F9E", "#F5D90F", "#F4F2EC", "#F3C9AC", "#161616", "#7A3E1E", "#8E9196"]
+DARK_SKIN = "#7A3A12"
 RED, BLUE, YELLOW, WHITE, SKIN, BLACK, BROWN, SILVER = range(1, 9)
 COLOR_NAMES = ["", "red", "blue", "yellow", "white", "skin", "black", "brown", "silver"]
 
@@ -305,14 +308,37 @@ HAIR = [(-9.9, 256.5), (-9.9, 255.0), (-8.0, 254.6), (-6.0, 253.1), (-4.5, 251.3
         (3.0, 246.8), (3.2, 245.2), (5.4, 244.8), (7.2, 244.1), (8.5, 243.1), (9.3, 241.9), (9.6, 240.8), (13, 240.8), (13, 256.5)]
 
 
-def head() -> dict[int, Man]:
+def face_art_female() -> list[tuple[int, sg.Polygon]]:
+    """Front view (x, z) of the female face, traced from the user's two photos (right half, mirrored)."""
+    pair = lambda s: unary_union([s, sscale(s, -1, 1, origin=(0, 0))])
+    brow = stroke([(3.9, 251.3), (4.9, 251.5), (6.7, 251.6), (7.9, 251.2), (9.0, 250.5), (10.0, 249.9)],
+                  [0.6, 0.62, 0.6, 0.55, 0.5, 0.42])
+    lashes = [stroke(path, [0.38] * 3) for path in ([(6.45, 249.6), (6.4, 249.0), (6.1, 248.3)],
+                                                   [(8.05, 249.5), (8.0, 248.8), (7.65, 247.8)],
+                                                   [(9.75, 249.2), (9.6, 247.8), (9.2, 246.8)])]
+    white = sg.Polygon([(2.25, 246.1), (2.7, 247.3), (3.5, 248.2), (4.7, 248.6), (6.0, 248.35), (7.9, 247.3), (9.4, 246.1),
+                        (8.5, 244.9), (7.1, 243.9), (5.3, 243.5), (3.6, 243.9), (2.5, 244.9)]).buffer(-0.3).buffer(0.3)
+    pupil = sscale(sg.Point(5.45, 246.1).buffer(1.0, quad_segs=16), 1.28, 1.45)
+    smile = [stroke([(4.2, 239.3), (5.4, 239.75), (6.5, 240.35), (6.85, 241.1), (6.75, 242.1)], [0.4, 0.36, 0.42, 0.42, 0.4]),
+             stroke([(6.5, 240.35), (7.4, 239.6), (8.3, 239.0)], [0.42, 0.42, 0.42])]
+    half = [(0, 240.95), (0.9, 241.35), (1.9, 241.5), (3.1, 240.95), (4.1, 240.15), (4.6, 239.6), (3.8, 238.45), (2.4, 237.5),
+            (1.1, 237.1), (0, 237.0)]
+    lips = sg.Polygon(half + [(-x, z) for x, z in half[-2:0:-1]])
+    return [(BLACK, pair(brow)), (BLACK, pair(unary_union(lashes))), (BLACK, pair(pupil)), (WHITE, pair(white)),
+            (RED, lips), (BLACK, pair(unary_union(smile)))]
+
+
+def head(gender: str = "male") -> dict[int, Man]:
+    """The two heads differ in the face only; no photo shows the female head from the side or back."""
+    female = gender == "female"
     p = Piece("head")
     core = loft([(H_NECK, Z_NECK), (H_NECK, Z_CHIN)])
     skull = loft([(H_CHIN, Z_CHIN), (H_HEAD, Z_JAW), (H_HEAD, Z_HEAD - 1.5), (H_HEAD - 0.8, Z_HEAD)])
     p.add(YELLOW, core)
-    p.add(SKIN, Man.sphere(2.35, 48).translate((0, -H_HEAD - 0.05, 246.9)))              # nose
+    nose_r, nose_z = (2.1, 244.2) if female else (2.35, 246.9)
+    p.add(SKIN, Man.sphere(nose_r, 48).translate((0, -H_HEAD - 0.05, nose_z)))
     done = sg.Polygon()
-    for color, shape in face_art():
+    for color, shape in (face_art_female() if female else face_art()):
         shape, done = shape.difference(done), done.union(shape)
         proud = 0.0 if color == WHITE else FACE_PROUD
         p.add(color, front(shape, -H_HEAD - proud, -H_HEAD + INLAY))
@@ -500,12 +526,16 @@ def rifle() -> dict[int, Man]:
     p.add(SILVER, rifle_frame(sg.Polygon(BAYONET), *BARREL_N))
     p.add(BROWN, rifle_frame(wood, *STOCK_N) - stock_bevel())
     p.add(BLACK, rifle_frame(sg.Polygon(METAL), *BARREL_N))
+    return p.finish(plus=(BROWN, foot_peg()), minus=clip_ridges(CLIP_NOTCH, 0.5))
+
+
+def foot_peg() -> Man:
+    """Peg under the rifle's butt (or the cane) that stands in the base."""
     c = 0.5
-    peg = hull([RIFLE_O + a * RIFLE_A + b * RIFLE_B + n * RIFLE_N
+    return hull([RIFLE_O + a * RIFLE_A + b * RIFLE_B + n * RIFLE_N
                 for a, b, n in itertools.product(PEG_A, (1.0, -PEG_L + c), PEG_N)]
                + [RIFLE_O + a * RIFLE_A - PEG_L * RIFLE_B + n * RIFLE_N
                   for a in (PEG_A[0] + c, PEG_A[1] - c) for n in (PEG_N[0] + c, PEG_N[1])])
-    return p.finish(plus=(BROWN, peg), minus=clip_ridges(CLIP_NOTCH, 0.5))
 
 
 def stock_bevel() -> Man:
@@ -517,12 +547,76 @@ def stock_bevel() -> Man:
     return hull(pts)
 
 
-PIECES = {"hat": hat, "head": head, "torso": torso, "legs-base": legs_base, "rifle": rifle}
+# --- Candy cane (goes in the same peg hole and hand as the rifle) -----------------------------------
+# Centerline in rifle-plate coordinates (forward, up), measured on the user's side photo.
+CANE_PATH = [(30.0, 0.12), (46.1, 129.1), (48.8, 139.3), (51.8, 148.6), (58.1, 160.0), (67.0, 166.9), (78.3, 170.2),
+             (90.3, 168.0), (98.6, 162.1), (104.2, 152.4), (105.9, 142.0), (103.5, 131.8)]
+CANE_W, CANE_N = 8.6, (-2.0, 2.0)
+STRIPE_PITCH, STRIPE_W, STRIPE_SHEAR = 18.3, 8.6, 0.75     # along the cane; shear = rise per mm across it
+STRIPE_AT = 130.7                                          # distance from the foot to the middle of one red stripe
+STRIPE_CORE = 0.5                                          # half-thickness of the white core between the two red faces
 
 
-def pieces() -> dict[str, dict[int, Man]]:
+def cane_centerline(step: float = 0.6) -> np.ndarray:
+    """Smooth curve through CANE_PATH, resampled at an even spacing."""
+    from scipy.interpolate import PchipInterpolator, make_interp_spline
+
+    pts = np.array(CANE_PATH)
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+    lean = (pts[1] - pts[0]) / d[1]
+    hook = make_interp_spline(d[1:], pts[1:], k=3, bc_type=([(1, lean)], [(2, np.zeros(2))]))
+    t = np.linspace(d[1], d[-1], 400)
+    curve = np.vstack([pts[0], hook(t)])
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(curve, axis=0).T))]
+    even = np.linspace(0, s[-1], int(s[-1] / step))
+    return np.column_stack([even, PchipInterpolator(s, curve)(even)])
+
+
+def cane_art() -> tuple[sg.Polygon, sg.Polygon]:
+    """Outline and red stripes, in plate coordinates."""
+    line = cane_centerline()
+    s, xy = line[:, 0], line[:, 1:]
+    outline = sg.LineString(xy).buffer(CANE_W / 2, cap_style="round", quad_segs=12).simplify(0.02)
+    outline = outline.intersection(sg.box(0, 0.12, 200, 300))
+    tan = np.gradient(xy, s, axis=0)
+    tan /= np.hypot(*tan.T)[:, None]
+
+    def at(q, t):                                          # beyond the ends the curve goes straight on
+        c = np.clip(q, s[0], s[-1])
+        p = np.array([np.interp(c, s, xy[:, i]) for i in (0, 1)])
+        u = np.array([np.interp(c, s, tan[:, i]) for i in (0, 1)])
+        return p + (q - c) * u + t * np.array([u[1], -u[0]])
+
+    stripes = []
+    across = np.linspace(-CANE_W, CANE_W, 13) * 0.6
+    first = STRIPE_AT - STRIPE_PITCH * np.ceil(STRIPE_AT / STRIPE_PITCH)
+    for mid in np.arange(first, s[-1] + STRIPE_PITCH, STRIPE_PITCH):
+        q0, q1 = mid - STRIPE_W / 2, mid + STRIPE_W / 2
+        ring = [at(q0 + STRIPE_SHEAR * t, t) for t in across]
+        ring += [at(q, across[-1]) for q in np.linspace(q0, q1, 9)[1:-1] + STRIPE_SHEAR * across[-1]]
+        ring += [at(q1 + STRIPE_SHEAR * t, t) for t in across[::-1]]
+        ring += [at(q, across[0]) for q in np.linspace(q1, q0, 9)[1:-1] + STRIPE_SHEAR * across[0]]
+        stripes.append(sg.Polygon(ring).buffer(0))
+    return outline, unary_union(stripes).intersection(outline)
+
+
+def candy_cane() -> dict[int, Man]:
+    p = Piece("candy-cane")
+    outline, stripes = cane_art()
+    # Where the hand closes, the cane narrows to the rifle barrel's section, so the same grip holds either one.
+    grip = side([(-30, 164.3), (-43, 164.0), (-70, 157.4), (-70, 144.6), (-39, 150.9), (-30, 151.9)], -40, -10)
+    neck = rifle_frame(sg.Polygon(METAL[-2:] + METAL[:1] + METAL[5:6]), *BARREL_N) ^ grip
+    p.add(RED, (rifle_frame(stripes, CANE_N[0], -STRIPE_CORE) + rifle_frame(stripes, STRIPE_CORE, CANE_N[1])) - grip)
+    p.add(WHITE, (rifle_frame(outline, *CANE_N) - grip) + neck)
+    return p.finish(plus=(WHITE, foot_peg()), minus=clip_ridges(CLIP_NOTCH, 0.5))
+
+
+GENDERS, HELD = ("male", "female"), {"rifle": rifle, "candy-cane": candy_cane}
+
+
+def pieces(gender: str = "male", held: str = "rifle") -> dict[str, dict[int, Man]]:
     """name -> {color slot: solid}, everything in its assembled position."""
-    return {name: fn() for name, fn in PIECES.items()}
+    return {"hat": hat(), "head": head(gender), "torso": torso(), "legs-base": legs_base(), held: HELD[held]()}
 
 
 def flat_rifle() -> np.ndarray:
@@ -532,7 +626,7 @@ def flat_rifle() -> np.ndarray:
 
 
 def print_ready(name: str, solids: dict[int, Man]) -> dict[int, Man]:
-    if name == "rifle":
+    if name in HELD:
         solids = {c: s.transform(flat_rifle()) for c, s in solids.items()}
     lo = np.min([s.bounding_box()[:3] for s in solids.values()], axis=0)
     hi = np.max([s.bounding_box()[3:] for s in solids.values()], axis=0)
@@ -560,7 +654,7 @@ def check(built: dict[str, dict[int, Man]]) -> dict:
         info["pieces"][name] = {
             "print_size_mm": [round(b[i + 3] - b[i], 1) for i in range(3)],
             "colors": [COLOR_NAMES[c] for c in sorted(solids)],
-            "one_solid_body": len(full.decompose()) == 1,
+            "one_solid_body": sum(abs(p.volume()) > 1e-4 for p in full.decompose()) == 1,   # skips rounding specks
             "watertight": all(to_t(s).is_watertight for s in ready.values()),
             "color_overlap_mm3": round(sum(s.volume() for s in solids.values()) - full.volume(), 3),
             "volume_cm3": round(full.volume() / 1000, 1),
@@ -615,10 +709,16 @@ def main(argv: list[str] | None = None) -> int:
                              PALETTE, out / f"soldier-{name}.3mf", H3C)
     bambu3mf.write_plate(objects, PALETTE, out / "soldier-all-pieces.3mf", H3C)
 
+    options = pieces("female", "candy-cane")
+    info["options"] = check(options)
+    for name, label in (("head", "head-female"), ("candy-cane", "candy-cane")):
+        bambu3mf.write_plate([bambu3mf.PlateObject(label, as_parts(name, options[name]), (PLATE[0] / 2, PLATE[1] / 2), False)],
+                             PALETTE, out / f"soldier-{label}.3mf", H3C)
     bambu3mf.write_plate(fit_test(built), PALETTE, out / "fit-test.3mf", H3C)
 
     views = ((0, "Front"), (90, "Left side"), (180, "Back"), (-90, "Right side"))
     render(list(built.values()), out / "assembled.png", "Assembled, 12 in tall", views, 3)
+    render(list(options.values()), out / "assembled-female-candy-cane.png", "Female head, candy cane", views, 3)
     gaps = {"legs-base": (0, 0, 0), "torso": (0, 0, 30), "head": (0, 0, 55), "hat": (0, 0, 80), "rifle": (-30, 0, 20)}
     render([{c: s.translate(gaps[n]) for c, s in d.items()} for n, d in built.items()], out / "exploded.png",
            "The five pieces", ((-25, "Front"), (150, "Back")), 3)

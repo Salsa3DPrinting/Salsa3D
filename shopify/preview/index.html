@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D soldier viewer</title>
+<meta name="claude:search" content="A 3D product viewer for a Framingham toy soldier. A shopper drags to turn the soldier, zooms, and picks gender, skin tone, and a rifle or candy cane. Sky-blue stage beside three rows of option buttons. Also known as a product configurator or customizer.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101a2c);--ink:light-dark(#14213d,#f3f5fa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:clamp(20px,4vw,48px) max(16px,4vw)}
+h1{margin:0 0 20px;font-size:clamp(28px,4vw,40px);line-height:1.1}
+</style></head><body><main><h1>See your soldier in 3D</h1><soldier-viewer></soldier-viewer></main>
+<script src="soldier-viewer.js"></script></body></html>

@@ -1,0 +1,7 @@
+{
+  "name": "soldier-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "esbuild viewer.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=../assets/soldier-viewer.js" },
+  "devDependencies": { "esbuild": "0.25.10", "three": "0.180.0" }
+}

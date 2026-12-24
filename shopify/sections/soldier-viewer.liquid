@@ -1,0 +1,99 @@
+{%- comment -%}
+  3D soldier viewer. On a soldier's product page it follows the variant picker (and changes it), starts with the
+  item that product comes with, and links to the matching product with the other item. It works on any page.
+  Needs assets/soldier-viewer.js (built from shopify/viewer in the Salsa3D repository).
+{%- endcomment -%}
+{%- liquid
+  assign held = section.settings.held
+  assign own_held = ''
+  assign other = nil
+  if product
+    assign own_held = 'rifle'
+    if product.handle contains 'candy-cane'
+      assign own_held = 'candy-cane'
+      assign other_handle = product.handle | remove: '-with-candy-cane'
+    else
+      assign other_handle = product.handle | append: '-with-candy-cane'
+    endif
+    assign other = all_products[other_handle]
+    if held == 'auto'
+      assign held = own_held
+    endif
+  endif
+  if held == 'auto'
+    assign held = 'rifle'
+  endif
+-%}
+<style>
+  #shopify-section-{{ section.id }} .soldier {
+    padding-top: {{ section.settings.padding_top }}px;
+    padding-bottom: {{ section.settings.padding_bottom }}px;
+  }
+  #shopify-section-{{ section.id }} soldier-viewer { display: block; min-height: 420px; }
+</style>
+<div class="color-{{ section.settings.color_scheme }} gradient">
+  <div class="soldier page-width">
+    {%- if section.settings.heading != blank -%}
+      <h2 class="title h2">{{ section.settings.heading | escape }}</h2>
+    {%- endif -%}
+    {%- if section.settings.text != blank -%}
+      <div class="rte">{{ section.settings.text }}</div>
+    {%- endif -%}
+    <soldier-viewer
+      gender="{{ section.settings.gender }}"
+      skin="{{ section.settings.skin }}"
+      held="{{ held }}"
+      {% if product %}
+        sync
+        own-held="{{ own_held }}"
+        {% if other.id and other.available %}
+          other-url="{{ other.url }}"
+          other-variants="[{% for v in other.variants %}{&quot;id&quot;:{{ v.id }},&quot;options&quot;:{{ v.options | json | escape }}}{% unless forloop.last %},{% endunless %}{% endfor %}]"
+        {% endif %}
+      {% endif %}
+    ></soldier-viewer>
+  </div>
+</div>
+<script>
+  // Fetch the viewer (3D engine and model) only when someone scrolls near it.
+  (() => {
+    const el = document.querySelector('#shopify-section-{{ section.id }} soldier-viewer');
+    const load = () => {
+      if (document.getElementById('soldier-viewer-js')) return;
+      document.head.append(Object.assign(document.createElement('script'), { id: 'soldier-viewer-js', src: {{ 'soldier-viewer.js' | asset_url | json }} }));
+    };
+    if (!('IntersectionObserver' in window)) return load();
+    const near = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { near.disconnect(); load(); }
+    }, { rootMargin: '600px' });
+    near.observe(el);
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "3D soldier viewer",
+  "tag": "section",
+  "class": "section",
+  "disabled_on": { "groups": ["header", "footer"] },
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "See your soldier in 3D" },
+    { "type": "richtext", "id": "text", "label": "Text" },
+    { "type": "select", "id": "held", "label": "Starts holding", "default": "auto",
+      "options": [
+        { "value": "auto", "label": "What the product comes with" },
+        { "value": "rifle", "label": "Rifle" },
+        { "value": "candy-cane", "label": "Candy cane" }
+      ] },
+    { "type": "select", "id": "gender", "label": "Starting gender", "default": "male",
+      "info": "On product pages the selected variant decides this and the skin tone.",
+      "options": [{ "value": "male", "label": "Male" }, { "value": "female", "label": "Female" }] },
+    { "type": "select", "id": "skin", "label": "Starting skin tone", "default": "light",
+      "options": [{ "value": "light", "label": "Light" }, { "value": "dark", "label": "Dark" }] },
+    { "type": "color_scheme", "id": "color_scheme", "label": "Color scheme", "default": "scheme-1" },
+    { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Top padding", "default": 36 },
+    { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Bottom padding", "default": 36 }
+  ],
+  "presets": [{ "name": "3D soldier viewer" }]
+}
+{% endschema %}

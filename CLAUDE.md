@@ -48,6 +48,9 @@ When the user brings a photo, follow `/photo-to-print` (`.claude/skills/photo-to
   rifle), 8 colors, for the user's Bambu Lab H3C (330x320x325 mm, 9 toolheads). Dimensions were solved from the user's
   four photos with perspective removed. Plugs point up, sockets down; grip is `RIDGE - CLEAR`. Writes an all-pieces plate, one
   3MF per piece and `fit-test.3mf` (joints only). `python -m cad.soldier_figure`.
+  Options: `pieces(gender, held)` with a female head and a candy cane that fits the rifle's peg hole and hand grip.
+- `cad/soldier_viewer.py` + `shopify/`: 3D viewer of that soldier for the user's Shopify store (gender, skin tone, rifle or
+  candy cane; syncs with the product page's variant picker). Rebuild and install steps: `shopify/README.md`.
 - `cad/wizard_staff.py`: 5 ft gnarled-wood wizard's staff in 6 upright prints (H2D, <300 mm each): keyed spigot/socket
   joints, 22.6 mm bore for a hidden 1/2" Sch 40 PVC core (closed foot), head with a cup for a bubble maker
   (`WAND_*` are placeholders until the wand is measured). `python -m cad.wizard_staff`.

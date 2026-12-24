@@ -341,3 +341,29 @@ def test_soldier_figure_joints_snap(soldier):
     o = tuple(s.RIFLE_O)
     swing = lambda deg: (whole["rifle"].translate(tuple(-s.RIFLE_O)).rotate((0, deg, 0)).translate(o) ^ rest).volume()
     assert swing(0) < 0.001 and swing(0.25) > 0.5 and swing(1.0) < 0.1
+
+
+def test_soldier_figure_options_fit_the_same_pieces(soldier):
+    s, _ = soldier
+    built = s.pieces("female", "candy-cane")
+    info = s.check(built)
+    assert list(built) == ["hat", "head", "torso", "legs-base", "candy-cane"]
+    assert info["assembled_mm"][2] == pytest.approx(304.8, abs=0.01)
+    assert all(p["one_solid_body"] and p["watertight"] and abs(p["color_overlap_mm3"]) < 0.02
+               for p in info["pieces"].values())
+    assert max(info["assembled_overlap_mm3"].values()) < 0.001
+    # the cane clicks into the hand the same way the rifle does
+    rest = s.Man.batch_boolean([m for n in ("torso", "legs-base") for m in built[n].values()], s.m3.OpType.Add)
+    cane = s.Man.batch_boolean(list(built["candy-cane"].values()), s.m3.OpType.Add)
+    swing = lambda deg: (cane.translate(tuple(-s.RIFLE_O)).rotate((0, deg, 0)).translate(tuple(s.RIFLE_O)) ^ rest).volume()
+    assert swing(0) < 0.001 and swing(0.25) > 0.5 and swing(1.0) < 0.1
+
+
+def test_soldier_viewer_geometry_keeps_shape_and_drops_hidden_faces():
+    from cad import soldier_viewer as v
+
+    data = v.build()
+    assert set(data["groups"]) == {"body", "male", "female", "rifle", "candy-cane"}
+    pts = {n: np.vstack([v.unpack(m)[0] for m in g.values()]) for n, g in data["groups"].items()}
+    assert pts["body"][:, 2].min() == pytest.approx(0, abs=0.01) and pts["body"][:, 2].max() == pytest.approx(304.8, abs=0.01)
+    assert sum(len(v.unpack(m)[1]) for g in data["groups"].values() for m in g.values()) < 40000

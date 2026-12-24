@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 output/
 .env
+shopify/viewer/node_modules/
+shopify/viewer/geometry.json
