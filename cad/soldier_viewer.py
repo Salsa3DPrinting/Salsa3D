@@ -49,15 +49,46 @@ def visible(solids: list[tuple[int, sf.Man]]) -> dict[str, dict[str, str]]:
     return out
 
 
+def font() -> dict:
+    """Letter outlines, advances and kerning (font size 100, in tenths), so the page draws what the CAD model prints."""
+    from matplotlib import _text_helpers
+    from matplotlib.font_manager import findfont, get_font
+    from matplotlib.textpath import TextPath
+
+    chars = [chr(c) for c in (*range(32, 256), 0x2665) if sf.printable(chr(c))]
+    ft = get_font(findfont(sf.text_font()))
+    ft.set_size(100, 72)
+    start = lambda s: [item.x for item in _text_helpers.layout(s, ft)][-1]
+    # A pair with no kerning gives the plain advance; the most common start of the second letter is that.
+    glyphs, kern = {}, {}
+    for a in chars:
+        starts = {b: start(a + b) for b in chars}
+        values, counts = np.unique(np.round(list(starts.values()), 2), return_counts=True)
+        advance = float(values[counts.argmax()])
+        kern.update({a + b: round((x - advance) * 10) for b, x in starts.items() if abs(x - advance) > 0.05})
+        shape = sf.sg.Polygon()
+        for ring in TextPath((0, 0), a, size=100, prop=sf.text_font()).to_polygons() if a != " " else ():
+            if len(ring) > 3:
+                shape = shape.symmetric_difference(sf.sg.Polygon(ring).buffer(0))
+        polys = [[[round(v * 10) for xy in list(r.coords)[:-1] for v in xy] for r in (g.exterior, *g.interiors)]
+                 for g in getattr(shape.simplify(0.1), "geoms", [shape.simplify(0.1)]) if not g.is_empty]
+        glyphs[a] = [round(advance * 10), polys]
+    return {"glyphs": glyphs, "kern": kern}
+
+
 def build() -> dict:
     parts = lambda d: list(d.items())
     # The joints' hollows are filled, so the snap parts inside leave no faces behind.
     head = lambda g: visible(parts(sf.head(g)) + [(sf.YELLOW, sf.socket("torso-head", sf.Z_NECK) ^ sf.box(-10, 10, -10, 10, sf.Z_NECK, 300))])
-    body = [*parts(sf.hat()), *parts(sf.torso()), *parts(sf.legs_base()),
+    body = [*parts(sf.hat()), *parts(sf.torso()), *parts(sf.legs_base({n: "" for n in sf.TEXTS})),
             (sf.BLUE, sf.socket("head-hat", sf.Z_HEAD) ^ sf.box(-10, 10, -10, 10, sf.Z_HEAD, 300)),
             (sf.RED, sf.socket("legs-torso", sf.Z_HEM, roof=True) ^ sf.box(-19, 19, -19, 19, sf.Z_HEM, 200))]
     colors = dict(zip(sf.COLOR_NAMES[1:], sf.PALETTE))
     return {"lo": LO, "span": SPAN, "colors": colors, "darkSkin": sf.DARK_SKIN,
+            "font": font(), "capHeight": sf.CAP_HEIGHT, "minFit": sf.MIN_FIT,
+            "texts": {n: {"text": sf.TEXTS[n][0], "em": sf.TEXTS[n][1], "width": sf.TEXTS[n][2], "at": o.tolist(),
+                          "right": r.tolist(), "up": u.tolist(), "proud": h}
+                      for n, (o, r, u, h) in sf.text_places().items()},
             "groups": {"body": visible(body), "male": head("male"), "female": head("female"),
                        "rifle": visible(parts(sf.rifle())), "candy-cane": visible(parts(sf.candy_cane()))}}
 

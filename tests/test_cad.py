@@ -367,3 +367,22 @@ def test_soldier_viewer_geometry_keeps_shape_and_drops_hidden_faces():
     pts = {n: np.vstack([v.unpack(m)[0] for m in g.values()]) for n, g in data["groups"].items()}
     assert pts["body"][:, 2].min() == pytest.approx(0, abs=0.01) and pts["body"][:, 2].max() == pytest.approx(304.8, abs=0.01)
     assert sum(len(v.unpack(m)[1]) for g in data["groups"].values() for m in g.values()) < 40000
+
+
+def test_soldier_base_takes_personal_text(soldier, tmp_path):
+    s, built = soldier
+    texts = {"front": "José & Mía", "top": "", "back": "Merry Christmas \u2665"}
+    base = s.legs_base(texts)
+    info = s.check({"legs-base": base})["pieces"]["legs-base"]
+    assert info["one_solid_body"] and info["watertight"] and abs(info["color_overlap_mm3"]) < 0.02
+    top = lambda d: (d[s.BLACK] ^ s.box(-30, 30, -45, -20.5, s.Z_BASE + 0.1, s.Z_BASE + 5)).volume()
+    assert top(base) == 0 and top(built["legs-base"]) > 10
+    for _, em, width in s.TEXTS.values():
+        x0, _, x1, _ = s.text_shape("W" * 5, em, width).bounds
+        assert x1 - x0 <= width + 0.01 and -x0 == pytest.approx(x1)
+        with pytest.raises(ValueError, match="too long"):
+            s.text_shape("W" * 20, em, width)
+    with pytest.raises(ValueError, match="no letter shape"):
+        s.text_shape("\u2603", 9, 60)
+    assert s.main(["--out", str(tmp_path), "--front", "ANA", "--back", ""]) == 0
+    assert [f.name for f in tmp_path.glob("*.3mf")] == ["soldier-legs-base-ANA-2024.3mf"]

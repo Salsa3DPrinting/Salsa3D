@@ -23,6 +23,8 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
+import unicodedata
 from pathlib import Path
 
 import manifold3d as m3
@@ -62,6 +64,10 @@ H_CHIN, H_HEAD, H_BAND, H_HAT0, H_HAT1 = 10.5, 11.5, 12.6, 12.05, 14.1
 BASE_BOT = (-39.0, 39.0, -57.5, 39.4)   # x0, x1, y0, y1 (the front slopes more, for the lettering)
 BASE_TOP = (-35.5, 35.5, -46.0, 33.0)
 BASE_R = 4.0
+# Lettering on the base: default text, font size (mm, set by the original's lettering) and widest line.
+# The top line is kept narrower so it stays clear of the rifle's or cane's foot.
+TEXTS = {"front": ("FRAMINGHAM", 9.016, 61.4), "top": ("2024", 15.57, 52.0), "back": ("1951-1994", 10.48, 61.4)}
+CAP_HEIGHT, MIN_FIT = 0.688, 0.6    # capitals per font size; how far a long line may shrink
 
 # --- Joints --------------------------------------------------------------------------------------
 CLEAR = 0.2                         # per side, plug in socket
@@ -176,21 +182,39 @@ def rounded_rect(x0, x1, y0, y1, r):
     return sg.box(x0 + r, y0 + r, x1 - r, y1 - r).buffer(r, quad_segs=10)
 
 
-def text_shape(text: str, width: float):
-    """Bold sans lettering (Arial-like, as on the original), centered on 0,0 and scaled to `width`."""
+def text_font():
     from matplotlib.font_manager import FontProperties
+
+    return FontProperties(family=["Liberation Sans", "DejaVu Sans"], weight="bold")
+
+
+def text_shape(text: str, em: float, max_width: float):
+    """Bold sans lettering (Arial-like, as on the original), its capitals centered on 0,0.
+
+    Letters are `em` mm in font size, or smaller when the line would get wider than `max_width`. Lines that would
+    shrink below MIN_FIT are refused: they stop printing clearly.
+    """
     from matplotlib.textpath import TextPath
 
-    path = TextPath((0, 0), text, size=100,
-                    prop=FontProperties(family=["Liberation Sans", "DejaVu Sans"], weight="bold"))
+    if not text.strip():
+        return sg.Polygon()
+    if bad := [c for c in text if not printable(c)]:
+        raise ValueError(f"no letter shape for: {' '.join(bad)}")
     shape = sg.Polygon()
-    for ring in path.to_polygons():
+    for ring in TextPath((0, 0), text.strip(), size=100, prop=text_font(), usetex=False).to_polygons():
         if len(ring) > 3:
             shape = shape.symmetric_difference(sg.Polygon(ring).buffer(0))
-    x0, y0, x1, y1 = shape.bounds
-    k = width / (x1 - x0)
-    shape = sscale(shape, k, k, origin=(0, 0))
-    return translate(shape, -(x0 + x1) / 2 * k, -(y0 + y1) / 2 * k)
+    x0, _, x1, _ = shape.bounds
+    fit = min(1.0, max_width / ((x1 - x0) * em / 100))
+    if fit < MIN_FIT:
+        raise ValueError(f"{text!r} is too long: its letters would shrink to {fit:.0%}, the limit is {MIN_FIT:.0%}")
+    k = em / 100 * fit
+    return translate(sscale(shape, k, k, origin=(0, 0)), -(x0 + x1) / 2 * k, -CAP_HEIGHT / 2 * em * fit)
+
+
+def printable(char: str) -> bool:
+    """Characters offered on the base: ASCII (not $, which matplotlib reads as math), accented Latin letters, a heart."""
+    return char == "\u2665" or (" " <= char <= "~" and char != "$") or (0xC0 <= ord(char) <= 0xFF and char not in "\u00d7\u00f7")
 
 
 # --- Snap joints ----------------------------------------------------------------------------------
@@ -485,19 +509,28 @@ def base_solid() -> Man:
             + hull(ring(BASE_BOT, 0.8) + ring(mid, 0.8) + ring(BASE_TOP, Z_BASE)))
 
 
-def lettering() -> Man:
-    """Black text: FRAMINGHAM (front), 1951-1994 (back), 2024 (top, in front of the boots)."""
-    out = Man()
-    for text, width, y0, y1, sign, zc in (("FRAMINGHAM", 61.4, BASE_BOT[2], BASE_TOP[2], -1, 7.4),
-                                          ("1951-1994", 49.4, BASE_BOT[3], BASE_TOP[3], 1, 7.3)):
-        z0 = 0.8                                              # the slope starts above the small bottom lip
+def text_places() -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, float]]:
+    """Where each line goes: center, reading direction, up direction, how far the letters stand out."""
+    z0 = 0.8                                                  # the slope starts above the small bottom lip
+    out = {"top": (np.array([0, -30.6, Z_BASE]), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), 0.6)}
+    for name, y0, y1, sign, zc in (("front", BASE_BOT[2], BASE_TOP[2], -1, 7.4), ("back", BASE_BOT[3], BASE_TOP[3], 1, 7.3)):
         up = np.array([0, y1 - y0, Z_BASE - z0]) / np.hypot(y1 - y0, Z_BASE - z0)
-        o = np.array([0, y0 + (y1 - y0) * (zc - z0) / (Z_BASE - z0), zc])
-        out += extrude(text_shape(text, width), o, (-sign, 0, 0), up, -INLAY, 0.4)
-    return out + extrude(text_shape("2024", 34.0), (0, -30.6, Z_BASE), (1, 0, 0), (0, 1, 0), -INLAY, 0.6)
+        out[name] = (np.array([0, y0 + (y1 - y0) * (zc - z0) / (Z_BASE - z0), zc]), np.array([-sign, 0.0, 0]), up, 0.4)
+    return out
 
 
-def legs_base() -> dict[int, Man]:
+def lettering(texts: dict[str, str] | None = None) -> Man:
+    """Black text on the front, top and back of the base; an empty line leaves that side plain."""
+    out = Man()
+    for name, (o, right, up, proud) in text_places().items():
+        default, em, width = TEXTS[name]
+        shape = text_shape((texts or {}).get(name, default), em, width)
+        if not shape.is_empty:
+            out += extrude(shape, o, right, up, -INLAY, proud)
+    return out
+
+
+def legs_base(texts: dict[str, str] | None = None) -> dict[int, Man]:
     p = Piece("legs-base")
     boot_yz = [(9.5, Z_BASE - 1), (9.5, Z_BOOT), (-8.0, Z_BOOT), (-11.0, 27.0), (-14.1, 25.4), (-16.6, 23.2),
                (-18.4, 20.7), (-19.3, 18.2), (-19.6, 15.6), (-19.6, Z_BASE - 1)]
@@ -509,7 +542,7 @@ def legs_base() -> dict[int, Man]:
     p.add(BLACK, boot + mirror_x(boot))
     p.add(YELLOW, stripe + mirror_x(stripe))
     p.add(BLUE, leg + mirror_x(leg))
-    p.add(BLACK, lettering())
+    p.add(BLACK, lettering(texts))
     p.add(SILVER, base_solid())
     peg = sg.box(PEG_A[0] - CLEAR, -PEG_L - 0.5, PEG_A[1] + CLEAR, 1.0)
     hole = rifle_frame(peg, PEG_N[0] - CLEAR, PEG_N[1] + CLEAR)
@@ -692,12 +725,36 @@ def fit_test(built: dict[str, dict[int, Man]]) -> list[bambu3mf.PlateObject]:
     return out
 
 
+def personalized_base(texts: dict[str, str], out: Path) -> int:
+    try:
+        solids = legs_base(texts)
+    except ValueError as e:
+        print(f"error: {e}")
+        return 2
+    lines = {n: texts.get(n, TEXTS[n][0]).strip() for n in TEXTS}
+    slug = "-".join(re.findall(r"[A-Za-z0-9]+", unicodedata.normalize("NFKD", " ".join(lines.values())).encode("ascii", "ignore").decode())) or "plain"
+    path = out / f"soldier-legs-base-{slug}.3mf"
+    part = bambu3mf.PlateObject("legs-base", as_parts("legs-base", solids), (PLATE[0] / 2, PLATE[1] / 2), False)
+    bambu3mf.write_plate([part], PALETTE, path, H3C)
+    base = {c: s ^ box(-60, 60, -60, 60, 0, 30) for c, s in solids.items()}
+    render([base], path.with_suffix(".png"), " / ".join(lines.values()), ((-20, "Front"), (160, "Back")), 8)
+    info = check({"legs-base": solids})["pieces"]["legs-base"]
+    print(json.dumps({"file": str(path), "text": lines, **info}, indent=2, ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="12 in snap-together toy soldier")
     ap.add_argument("--out", type=Path, default=Path("output/cad-soldier-figure"))
+    for name, (default, *_) in TEXTS.items():
+        ap.add_argument(f"--{name}", help=f"text on the {name} of the base instead of {default!r}; \"\" leaves it plain. "
+                                          "With any of these, only the personalized legs + base is written")
     args = ap.parse_args(argv)
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
+    texts = {n: getattr(args, n) for n in TEXTS if getattr(args, n) is not None}
+    if texts:
+        return personalized_base(texts, out)
     built = pieces()
     info = check(built)
     objects = []

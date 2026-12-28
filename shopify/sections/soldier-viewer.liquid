@@ -1,6 +1,7 @@
 {%- comment -%}
   3D soldier viewer. On a soldier's product page it follows the variant picker (and changes it), starts with the
-  item that product comes with, and links to the matching product with the other item. It works on any page.
+  item that product comes with, puts the shopper's text for the base on the order, and links to the matching
+  product with the other item. It works on any page.
   Needs assets/soldier-viewer.js (built from shopify/viewer in the Salsa3D repository).
 {%- endcomment -%}
 {%- liquid
@@ -40,9 +41,14 @@
       <div class="rte">{{ section.settings.text }}</div>
     {%- endif -%}
     <soldier-viewer
+      id="soldier-viewer"
       gender="{{ section.settings.gender }}"
       skin="{{ section.settings.skin }}"
       held="{{ held }}"
+      text-front="{{ section.settings.text_front | escape }}"
+      text-top="{{ section.settings.text_top | escape }}"
+      text-back="{{ section.settings.text_back | escape }}"
+      {% unless section.settings.personalize %}fixed-text{% endunless %}
       {% if product %}
         sync
         own-held="{{ own_held }}"
@@ -90,6 +96,13 @@
       "options": [{ "value": "male", "label": "Male" }, { "value": "female", "label": "Female" }] },
     { "type": "select", "id": "skin", "label": "Starting skin tone", "default": "light",
       "options": [{ "value": "light", "label": "Light" }, { "value": "dark", "label": "Dark" }] },
+    { "type": "header", "content": "Writing on the base" },
+    { "type": "checkbox", "id": "personalize", "label": "Shoppers can change the writing", "default": true,
+      "info": "Changed text shows on the cart line and the order. It does not change the price." },
+    { "type": "text", "id": "text_front", "label": "Front", "default": "FRAMINGHAM" },
+    { "type": "text", "id": "text_top", "label": "Top", "default": "2024" },
+    { "type": "text", "id": "text_back", "label": "Back", "default": "1951-1994" },
+    { "type": "header", "content": "Layout" },
     { "type": "color_scheme", "id": "color_scheme", "label": "Color scheme", "default": "scheme-1" },
     { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Top padding", "default": 36 },
     { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Bottom padding", "default": 36 }
